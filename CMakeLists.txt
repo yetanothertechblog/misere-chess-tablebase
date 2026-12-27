@@ -17,6 +17,10 @@ target_include_directories(tablebase PUBLIC src)
 target_include_directories(tablebase SYSTEM PUBLIC third_party/chess)
 target_compile_options(tablebase PRIVATE -Wall -Wextra -Wpedantic)
 
+add_executable(solve apps/solve.cpp)
+target_link_libraries(solve PRIVATE tablebase)
+target_compile_options(solve PRIVATE -Wall -Wextra -Wpedantic)
+
 enable_testing()
 foreach(name index position solver)
   add_executable(test_${name} tests/test_${name}.cpp)

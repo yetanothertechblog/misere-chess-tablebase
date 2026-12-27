@@ -3,6 +3,8 @@
 namespace tb {
 namespace {
 
+constexpr std::string_view kOrder = "KQRBNP";
+
 bool append_side(std::string_view side, chess::Color color,
                  Material &material) {
   if (side.empty() || side.front() != 'K')
@@ -10,9 +12,11 @@ bool append_side(std::string_view side, chess::Color color,
   if (side.substr(1).find_first_not_of("QRBNP") != std::string_view::npos)
     return false;
 
-  for (const char letter : side)
-    material.emplace_back(chess::PieceType(std::string_view(&letter, 1)),
-                          color);
+  for (const char wanted : kOrder)
+    for (const char letter : side)
+      if (letter == wanted)
+        material.emplace_back(chess::PieceType(std::string_view(&letter, 1)),
+                              color);
   return true;
 }
 
@@ -29,6 +33,18 @@ std::optional<Material> parse_material(std::string_view name) {
     return std::nullopt;
   if (material.size() > kMaxPieces)
     return std::nullopt;
+  return material;
+}
+
+Material material_of(const chess::Board &board) {
+  Material material;
+  for (const auto color : {chess::Color::WHITE, chess::Color::BLACK})
+    for (const char letter : kOrder) {
+      const chess::PieceType type(std::string_view(&letter, 1));
+      const int count = board.pieces(type, color).count();
+      for (int i = 0; i < count; ++i)
+        material.emplace_back(type, color);
+    }
   return material;
 }
 

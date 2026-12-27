@@ -2,24 +2,39 @@
 
 #include "index.hpp"
 
+#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace tb {
 
 // first pass -> check all positions and label terminal/invalid positions
-Table first_pass(const Material &material) {
+Table first_pass(const Material &material, Rules rules) {
   Table table(table_size(material.size()));
   for (std::uint64_t i = 0; i < table.size(); ++i) {
     const auto board = board_at(i, material);
-    table[i].value = board ? terminal_value(*board) : Value::Invalid;
+    auto value = board ? terminal_value(*board) : Value::Invalid;
+    // terminal_value uses misère rules, where the checkmated side wins.
+    if (rules == Rules::Normal && value == Value::Win)
+      value = Value::Loss;
+    table[i].value = value;
   }
   return table;
 }
 
 namespace {
 
+// Result of a position reached by a capture.
+Result look_up(const chess::Board &board, const Tables &solved) {
+  // Two bare kings can never give mate.
+  if (board.occ().count() == 2)
+    return {Value::Draw, 0};
+  const auto material = material_of(board);
+  return solved.at(material_name(material))[index_of(board, material)];
+}
+
 Result resolve(chess::Board &board, const Table &table,
-               const Material &material, int distance) {
+               const Material &material, const Tables &solved, int distance) {
   chess::Movelist moves;
   chess::movegen::legalmoves(moves, board);
 
@@ -32,11 +47,14 @@ Result resolve(chess::Board &board, const Table &table,
 
   bool all_known_wins = true;
   for (const auto &move : moves) {
+    const bool is_capture = board.isCapture(move);
     board.makeMove(move);
-    const Result child = table[index_of(board, material)];
+    const Result child =
+        is_capture ? look_up(board, solved) : table[index_of(board, material)];
     board.unmakeMove(move);
 
-    // only use solutions from earlier rounds, distance is incremented each round
+    // only use solutions from earlier rounds, distance is incremented each
+    // round
     const bool ready = child.distance < distance;
     // any one of the children is a loss = this position is a win
     if (ready && child.value == Value::Loss)
@@ -53,31 +71,79 @@ Result resolve(chess::Board &board, const Table &table,
 } // namespace
 
 // if no changes, then we are ok to consider the unknown positions drawn
-bool solve_round(Table &table, const Material &material, int distance) {
+bool solve_round(Table &table, const Material &material, const Tables &solved,
+                 int distance) {
   bool changed = false;
   for (std::uint64_t i = 0; i < table.size(); ++i) {
     if (table[i].value != Value::Unknown)
       continue;
     auto board = board_at(i, material).value();
-    table[i] = resolve(board, table, material, distance);
+    table[i] = resolve(board, table, material, solved, distance);
     changed |= table[i].value != Value::Unknown;
   }
   return changed;
 }
 
-Table solve(const Material &material) {
-  if (material.size() != 2)
-    throw std::invalid_argument("captures are not supported yet");
+std::vector<Material> dependencies(const Material &material) {
+  std::vector<Material> result;
+  for (std::size_t i = 0; i < material.size(); ++i) {
+    if (material[i].type() == chess::PieceType::PAWN)
+      throw std::invalid_argument("pawns are not supported yet");
+    if (material[i].type() == chess::PieceType::KING || material.size() == 3)
+      continue;
+    auto smaller = material;
+    smaller.erase(smaller.begin() + static_cast<std::ptrdiff_t>(i));
+    // Losing either of two identical pieces gives the same table.
+    if (std::ranges::find(result, smaller) == result.end())
+      result.push_back(std::move(smaller));
+  }
+  return result;
+}
 
-  Table table = first_pass(material);
-  int distance = 1;
-  while (solve_round(table, material, distance))
-    ++distance;
+std::vector<Material> solve_order(const Material &material) {
+  // Each capture removes one piece, so going level by level visits tables from
+  // most to fewest pieces.
+  std::vector<Material> order{material};
+  for (std::size_t i = 0; i < order.size(); ++i)
+    for (auto &smaller : dependencies(order[i]))
+      if (std::ranges::find(order, smaller) == order.end())
+        order.push_back(std::move(smaller));
+  std::ranges::reverse(order);
+  return order;
+}
+
+Table solve_table(const Material &material, const Tables &solved, Rules rules) {
+  int longest_child = 0;
+  for (const auto &child : dependencies(material)) {
+    const auto name = material_name(child);
+    // Not an assert, because release builds remove those.
+    if (!solved.contains(name))
+      throw std::logic_error(material_name(material) + " needs " + name +
+                             " to be solved first");
+    for (const auto &entry : solved.at(name))
+      longest_child = std::max<int>(longest_child, entry.distance);
+  }
+
+  Table table = first_pass(material, rules);
+  // A child at distance d is first used in round d + 1, so a round without
+  // changes doesn't mean we are done until all children have been used.
+  bool changed = true;
+  for (int distance = 1; changed || distance <= longest_child + 1; ++distance)
+    changed = solve_round(table, material, solved, distance);
 
   for (auto &entry : table)
     if (entry.value == Value::Unknown)
       entry.value = Value::Draw;
   return table;
+}
+
+const Table &solve(const Material &material, Tables &solved, Rules rules) {
+  for (const auto &next : solve_order(material)) {
+    const auto name = material_name(next);
+    if (!solved.contains(name))
+      solved.emplace(name, solve_table(next, solved, rules));
+  }
+  return solved.at(material_name(material));
 }
 
 } // namespace tb

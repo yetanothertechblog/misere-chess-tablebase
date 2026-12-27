@@ -4,6 +4,8 @@
 #include "position.hpp"
 
 #include <cstdint>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace tb {
@@ -16,18 +18,38 @@ struct Result {
   bool operator==(const Result &) const = default;
 };
 
-using Table = std::vector<Result>; // one entry per index
+using Table = std::vector<Result>;           // one entry per index
+using Tables = std::map<std::string, Table>; // finished tables by name
+
+// Normal chess is for testing the solver, because its results are well known.
+enum class Rules { Misere, Normal };
 
 // Labels every entry that needs no search: impossible positions, checkmates and
 // stalemates. The rest stay Unknown.
-[[nodiscard]] Table first_pass(const Material &material);
+[[nodiscard]] Table first_pass(const Material &material,
+                               Rules rules = Rules::Misere);
 
 // Settles every Unknown entry whose mate is exactly `distance` plies away.
 // Returns whether anything changed. Rounds must run in order, starting at 1.
-bool solve_round(Table &table, const Material &material, int distance);
+// `solved` must hold every table that a capture can lead to, except KvK.
+bool solve_round(Table &table, const Material &material, const Tables &solved,
+                 int distance);
 
-// Runs rounds until nothing changes, then marks the rest as draws.
-// Captures are not handled yet, so only KvK is accepted.
-[[nodiscard]] Table solve(const Material &material);
+// Tables that a single capture can lead to. KvK is left out, since it is always
+// a draw. Throws std::invalid_argument for pawns, which are not supported yet.
+[[nodiscard]] std::vector<Material> dependencies(const Material &material);
+
+// Every table needed to solve this one, fewest pieces first, itself last.
+[[nodiscard]] std::vector<Material> solve_order(const Material &material);
+
+// Solves one table. Throws std::logic_error unless all of its dependencies are
+// already in `solved`.
+[[nodiscard]] Table solve_table(const Material &material, const Tables &solved,
+                                Rules rules = Rules::Misere);
+
+// Solves everything in solve_order, skipping tables already in `solved`. Those
+// must have been solved with the same rules.
+const Table &solve(const Material &material, Tables &solved,
+                   Rules rules = Rules::Misere);
 
 } // namespace tb
