@@ -32,11 +32,15 @@ Result resolve(chess::Board &board, const Table &table,
 
   bool all_known_wins = true;
   for (const auto &move : moves) {
+    const bool is_capture = board.isCapture(move);
     board.makeMove(move);
-    const Result child = table[index_of(board, material)];
+    // With 3 pieces, any capture leaves only the kings, which is always a draw.
+    const Result child =
+        is_capture ? Result{Value::Draw, 0} : table[index_of(board, material)];
     board.unmakeMove(move);
 
-    // only use solutions from earlier rounds, distance is incremented each round
+    // only use solutions from earlier rounds, distance is incremented each
+    // round
     const bool ready = child.distance < distance;
     // any one of the children is a loss = this position is a win
     if (ready && child.value == Value::Loss)
@@ -66,8 +70,11 @@ bool solve_round(Table &table, const Material &material, int distance) {
 }
 
 Table solve(const Material &material) {
-  if (material.size() != 2)
-    throw std::invalid_argument("captures are not supported yet");
+  if (material.size() > 3)
+    throw std::invalid_argument("more than 3 pieces are not supported yet");
+  for (const auto &piece : material)
+    if (piece.type() == chess::PieceType::PAWN)
+      throw std::invalid_argument("pawns are not supported yet");
 
   Table table = first_pass(material);
   int distance = 1;

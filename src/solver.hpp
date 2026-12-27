@@ -27,7 +27,8 @@ using Table = std::vector<Result>; // one entry per index
 bool solve_round(Table &table, const Material &material, int distance);
 
 // Runs rounds until nothing changes, then marks the rest as draws.
-// Captures are not handled yet, so only KvK is accepted.
+// Throws std::invalid_argument for more than 3 pieces or any pawns, which are
+// not supported yet.
 [[nodiscard]] Table solve(const Material &material);
 
 } // namespace tb
