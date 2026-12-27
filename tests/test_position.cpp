@@ -1,8 +1,8 @@
+#include "check.hpp"
 #include "position.hpp"
 
 #include <cstdint>
 #include <initializer_list>
-#include <iostream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,13 +15,6 @@ using chess::Piece;
 using chess::Square;
 using tb::PlacedPiece;
 using tb::Value;
-
-int failures = 0;
-
-void check(bool ok, std::string_view name) {
-    std::cout << (ok ? "ok    " : "FAIL  ") << name << '\n';
-    failures += !ok;
-}
 
 std::uint64_t perft(Board& board, int depth) {
     if (depth == 0) return 1;
