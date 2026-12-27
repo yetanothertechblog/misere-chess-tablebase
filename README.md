@@ -12,9 +12,19 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
+## Solve a table
+
+```sh
+./build/solve KQvK
+```
+
+Works for up to 3 pieces without pawns so far.
+
 ## Layout
 
 - `src/position.*`: builds and validates positions, and gives the values that need no search
 - `src/material.*`: reads table names such as `KQvKR`
 - `src/index.*`: converts between a position and its entry number in a table
+- `src/solver.*`: solves a table round by round
+- `apps/solve.cpp`: command-line program that solves a table and prints the totals
 - `third_party/chess/`: [chess-library](https://github.com/Disservin/chess-library) 0.9.13 (MIT), for move generation, check detection and FEN
