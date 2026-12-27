@@ -15,10 +15,11 @@ ctest --test-dir build --output-on-failure
 ## Solve a table
 
 ```sh
-./build/solve KQvK
+./build/solve KQvKR            # misère rules
+./build/solve KQvK --normal    # normal chess, for checking the solver
 ```
 
-Works for up to 3 pieces without pawns so far.
+Works without pawns so far. Tables with 4 pieces take minutes, or longer with `--normal`.
 
 ## Layout
 

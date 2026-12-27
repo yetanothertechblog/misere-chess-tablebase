@@ -29,6 +29,15 @@ void test_material() {
     check(!tb::parse_material(name), std::string("rejects '") + name + "'");
 }
 
+void test_standard_order() {
+  const auto unordered = tb::parse_material("KNBvK");
+  check(unordered && tb::material_name(*unordered) == "KBNvK",
+        "pieces are put in standard order");
+  const chess::Board board("8/8/8/4k3/8/1Q6/8/K6r w - - 0 1");
+  check(tb::material_of(board) == tb::parse_material("KQvKR"),
+        "material of a board");
+}
+
 void test_known_position() {
   const auto material = tb::parse_material("KQvKR").value();
   const chess::Board board("8/8/8/4k3/8/1Q6/8/K6r w - - 0 1");
@@ -89,6 +98,7 @@ void test_identical_pieces() {
 
 int main() {
   test_material();
+  test_standard_order();
   test_known_position();
   test_identical_pieces();
   // Expected counts were confirmed with python-chess.
