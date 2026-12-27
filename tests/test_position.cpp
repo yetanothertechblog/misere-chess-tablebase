@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iostream>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -82,11 +83,73 @@ void test_make_board() {
     check(board && board->getFen() == "8/8/8/4k3/8/1Q6/8/K6r w - - 0 1", "board matches FEN");
 }
 
+void test_count_mating_moves() {
+    const auto count = [](std::string_view fen) {
+        Board board(fen);
+        const int mating = tb::count_mating_moves(board);
+        check(board.getFen() == fen, "board is unchanged after counting");
+        return mating;
+    };
+    check(count(chess::constants::STARTPOS) == 0, "start position: no mates");
+    check(count("rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2") == 1,
+          "fool's mate: one mate");
+    check(count("k7/7Q/1K6/8/8/8/8/8 w - - 0 1") == 4, "queen and king: four mates");
+    check(count("6k1/6Q1/6K1/8/8/8/8/8 b - - 0 1") == 0, "already checkmated: no moves");
+    check(count("7k/3b1Kqn/7P/8/8/8/8/8 w - - 7 91") == 1, "only legal move gives mate");
+}
+
+void test_value_after_one_round() {
+    const auto value = [](std::string_view fen) {
+        Board board(fen);
+        const Value result = tb::value_after_one_round(board);
+        check(board.getFen() == fen, "board is unchanged after one round");
+        return result;
+    };
+    check(value("7k/3b1Kqn/7P/8/8/8/8/8 w - - 7 91") == Value::Loss, "forced to give mate: loss");
+    check(value("k7/7Q/1K6/8/8/8/8/8 w - - 0 1") == Value::Unknown, "mate can be avoided: unknown");
+    check(value("6k1/6Q1/6K1/8/8/8/8/8 b - - 0 1") == Value::Win, "already checkmated: win");
+    check(value("k7/2Q5/1K6/8/8/8/8/8 b - - 0 1") == Value::Draw, "stalemate is not a loss");
+}
+
+// The early exit must agree with counting every mating move.
+void test_one_round_matches_count() {
+    int losses = 0;
+    int mismatches = 0;
+    // Every KQQvKQ position with the kings on h8 and f8.
+    for (int first = 0; first < 64; ++first) {
+        for (int second = first + 1; second < 64; ++second) {
+            for (int third = 0; third < 64; ++third) {
+                const std::vector<PlacedPiece> pieces{{Piece::WHITEKING, Square("h8")},
+                                                      {Piece::BLACKKING, Square("f8")},
+                                                      {Piece::WHITEQUEEN, Square(first)},
+                                                      {Piece::WHITEQUEEN, Square(second)},
+                                                      {Piece::BLACKQUEEN, Square(third)}};
+                for (const auto side : {Color::WHITE, Color::BLACK}) {
+                    auto board = tb::make_board(pieces, side);
+                    if (!board) continue;
+                    chess::Movelist moves;
+                    chess::movegen::legalmoves(moves, *board);
+                    const int mating = tb::count_mating_moves(*board);
+                    const bool expected = !moves.empty() && mating == static_cast<int>(moves.size());
+                    const bool actual = tb::value_after_one_round(*board) == Value::Loss;
+                    losses += actual;
+                    mismatches += expected != actual;
+                }
+            }
+        }
+    }
+    check(losses > 0 && mismatches == 0,
+          "one round agrees with counting mates (" + std::to_string(losses) + " losses)");
+}
+
 }  // namespace
 
 int main() {
     test_move_generation();
     test_initial_values();
     test_make_board();
+    test_count_mating_moves();
+    test_value_after_one_round();
+    test_one_round_matches_count();
     return failures == 0 ? 0 : 1;
 }
