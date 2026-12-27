@@ -10,14 +10,15 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-add_library(tablebase src/index.cpp src/material.cpp src/position.cpp)
+add_library(tablebase src/index.cpp src/material.cpp src/position.cpp
+                      src/solver.cpp)
 target_include_directories(tablebase PUBLIC src)
 # SYSTEM: don't report warnings from the vendored header.
 target_include_directories(tablebase SYSTEM PUBLIC third_party/chess)
 target_compile_options(tablebase PRIVATE -Wall -Wextra -Wpedantic)
 
 enable_testing()
-foreach(name index position)
+foreach(name index position solver)
   add_executable(test_${name} tests/test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE tablebase)
   target_compile_options(test_${name} PRIVATE -Wall -Wextra -Wpedantic)
