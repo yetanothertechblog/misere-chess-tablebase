@@ -19,7 +19,7 @@ ctest --test-dir build --output-on-failure
 ./build/solve KQvK --normal    # normal chess, for checking the solver
 ```
 
-Works without pawns so far. Rotated and mirrored positions share one entry, so
+Tables where both sides have pawns are not supported yet. Rotated and mirrored positions share one entry, so
 the totals count each of them once.
 
 ## Layout

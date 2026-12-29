@@ -31,19 +31,22 @@ enum class Rules { Misere, Normal };
 
 // Settles every Unknown entry whose mate is exactly `distance` plies away.
 // Returns whether anything changed. Rounds must run in order, starting at 1.
-// `solved` must hold every table that a capture can lead to, except KvK.
+// `solved` must hold every table in dependencies(material).
 bool solve_round(Table &table, const Material &material, const Tables &solved,
                  int distance);
 
-// Tables that a single capture can lead to. KvK is left out, since it is always
-// a draw. Throws std::invalid_argument for pawns, which are not supported yet.
+// Tables that a single capture or promotion can lead to. KvK is left out, since
+// it is always a draw.
 [[nodiscard]] std::vector<Material> dependencies(const Material &material);
 
-// Every table needed to solve this one, fewest pieces first, itself last.
+// Every table needed to solve this one, itself last. Fewest pieces first, then
+// fewest pawns.
 [[nodiscard]] std::vector<Material> solve_order(const Material &material);
 
 // Solves one table. Throws std::logic_error unless all of its dependencies are
 // already in `solved`.
+// Throws std::invalid_argument if both sides have pawns, because en passant is
+// not supported yet.
 [[nodiscard]] Table solve_table(const Material &material, const Tables &solved,
                                 Rules rules = Rules::Misere);
 

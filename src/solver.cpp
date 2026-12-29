@@ -24,7 +24,7 @@ Table first_pass(const Material &material, Rules rules) {
 
 namespace {
 
-// Result of a position reached by a capture.
+// Result of a position reached by a capture or promotion.
 Result look_up(const chess::Board &board, const Tables &solved) {
   // Two bare kings can never give mate.
   if (board.occ().count() == 2)
@@ -47,10 +47,12 @@ Result resolve(chess::Board &board, const Table &table,
 
   bool all_known_wins = true;
   for (const auto &move : moves) {
-    const bool is_capture = board.isCapture(move);
+    // Both change the pieces on the board, so they lead to another table.
+    const bool leaves_table =
+        board.isCapture(move) || move.typeOf() == chess::Move::PROMOTION;
     board.makeMove(move);
-    const Result child =
-        is_capture ? look_up(board, solved) : table[index_of(board, material)];
+    const Result child = leaves_table ? look_up(board, solved)
+                                      : table[index_of(board, material)];
     board.unmakeMove(move);
 
     // only use solutions from earlier rounds, distance is incremented each
@@ -86,33 +88,70 @@ bool solve_round(Table &table, const Material &material, const Tables &solved,
 
 std::vector<Material> dependencies(const Material &material) {
   std::vector<Material> result;
+  const auto add = [&](const Material &next) {
+    if (next.size() == 2)
+      return; // only kings left
+    // Going through the name puts a promoted piece in its standard place.
+    auto ordered = parse_material(material_name(next)).value();
+    if (std::ranges::find(result, ordered) == result.end())
+      result.push_back(std::move(ordered));
+  };
+  const auto without = [](Material pieces, std::size_t index) {
+    pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(index));
+    return pieces;
+  };
+
   for (std::size_t i = 0; i < material.size(); ++i) {
-    if (material[i].type() == chess::PieceType::PAWN)
-      throw std::invalid_argument("pawns are not supported yet");
-    if (material[i].type() == chess::PieceType::KING || material.size() == 3)
+    const auto piece = material[i];
+    if (piece.type() == chess::PieceType::KING)
       continue;
-    auto smaller = material;
-    smaller.erase(smaller.begin() + static_cast<std::ptrdiff_t>(i));
-    // Losing either of two identical pieces gives the same table.
-    if (std::ranges::find(result, smaller) == result.end())
-      result.push_back(std::move(smaller));
+    add(without(material, i)); // this piece is captured
+    if (piece.type() != chess::PieceType::PAWN)
+      continue;
+
+    for (const chess::PieceType type :
+         {chess::PieceType::QUEEN, chess::PieceType::ROOK,
+          chess::PieceType::BISHOP, chess::PieceType::KNIGHT}) {
+      auto promoted = material;
+      promoted[i] = chess::Piece(type, piece.color());
+      add(promoted);
+      // The pawn can also promote while capturing. The captured piece is on the
+      // last rank, so it can't be a pawn.
+      for (std::size_t j = 0; j < material.size(); ++j)
+        if (material[j].color() != piece.color() &&
+            material[j].type() != chess::PieceType::KING &&
+            material[j].type() != chess::PieceType::PAWN)
+          add(without(promoted, j));
+    }
   }
   return result;
 }
 
 std::vector<Material> solve_order(const Material &material) {
-  // Each capture removes one piece, so going level by level visits tables from
-  // most to fewest pieces.
   std::vector<Material> order{material};
   for (std::size_t i = 0; i < order.size(); ++i)
-    for (auto &smaller : dependencies(order[i]))
-      if (std::ranges::find(order, smaller) == order.end())
-        order.push_back(std::move(smaller));
+    for (auto &next : dependencies(order[i]))
+      if (std::ranges::find(order, next) == order.end())
+        order.push_back(std::move(next));
+
+  // A capture leaves fewer pieces. A promotion leaves as many pieces but fewer
+  // pawns. So every table comes after the ones it depends on.
   std::ranges::reverse(order);
+  std::ranges::stable_sort(order, {}, [](const Material &pieces) {
+    const auto pawns =
+        std::ranges::count(pieces, chess::PieceType::PAWN, &chess::Piece::type);
+    return std::pair(pieces.size(), pawns);
+  });
   return order;
 }
 
 Table solve_table(const Material &material, const Tables &solved, Rules rules) {
+  const auto has = [&](chess::Piece piece) {
+    return std::ranges::find(material, piece) != material.end();
+  };
+  if (has(chess::Piece::WHITEPAWN) && has(chess::Piece::BLACKPAWN))
+    throw std::invalid_argument("en passant is not supported yet");
+
   int longest_child = 0;
   for (const auto &child : dependencies(material)) {
     const auto name = material_name(child);
