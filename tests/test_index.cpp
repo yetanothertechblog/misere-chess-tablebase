@@ -10,14 +10,23 @@ namespace {
 using tb::Value;
 
 // These run while compiling.
-constexpr std::array kSquares{0, 9, 36};
-static_assert(tb::table_size(3) == 524'288);
-static_assert(tb::to_index(1, kSquares) == ((1 * 64 + 0) * 64 + 9) * 64 + 36);
-static_assert([] {
+constexpr std::array kSquares{9, 17, 36}; // b2 b3 e5
+static_assert(tb::table_size(3, false) == 2 * 10 * 64 * 64);
+static_assert(tb::table_size(3, true) == 2 * 32 * 64 * 64);
+// b2 is entry 4 of the triangle, and entry 5 of files a to d.
+static_assert(tb::to_index(1, kSquares, false) ==
+              ((10 + 4) * 64 + 17) * 64 + 36);
+static_assert(tb::to_index(1, kSquares, true) ==
+              ((32 + 5) * 64 + 17) * 64 + 36);
+constexpr bool round_trip(bool has_pawns) {
   std::array<int, 3> squares{};
-  const int side = tb::from_index(tb::to_index(1, kSquares), squares);
-  return side == 1 && squares == kSquares;
-}());
+  const auto index = tb::to_index(1, kSquares, has_pawns);
+  return tb::from_index(index, squares, has_pawns) == 1 && squares == kSquares;
+}
+static_assert(round_trip(false) && round_trip(true));
+static_assert(tb::flip_files(17) == 22);    // b3 -> g3
+static_assert(tb::flip_ranks(17) == 41);    // b3 -> b6
+static_assert(tb::flip_diagonal(17) == 10); // b3 -> c2
 
 void test_material() {
   for (const auto name : {"KvK", "KQvKR", "KQQvKQ", "KRRvKP", "KBNvK"}) {
@@ -38,31 +47,48 @@ void test_standard_order() {
         "material of a board");
 }
 
-void test_known_position() {
-  const auto material = tb::parse_material("KQvKR").value();
-  const chess::Board board("8/8/8/4k3/8/1Q6/8/K6r w - - 0 1");
-  // a1 = 0, b3 = 17, e5 = 36, h1 = 7.
-  const std::array squares{0, 17, 36, 7};
-  const auto index = tb::index_of(board, material);
-  check(index == tb::to_index(0, squares), "position to index");
-  const auto decoded = tb::board_at(index, material);
-  check(decoded && decoded->getFen() == board.getFen(), "index to position");
+void test_symmetry() {
+  const auto index = [](std::string_view name, std::string_view fen) {
+    return tb::index_of(chess::Board(fen), tb::parse_material(name).value());
+  };
+
+  // White king g6, queen b3, black king e8, then the other 7 versions.
+  const auto expected =
+      tb::to_index(0, std::array{10, 53, 24}, false); // c2 f7 a4
+  for (const auto fen :
+       {"4k3/8/6K1/8/8/1Q6/8/8 w - - 0 1", "3k4/8/1K6/8/8/6Q1/8/8 w - - 0 1",
+        "8/8/1Q6/8/8/6K1/8/4k3 w - - 0 1", "8/8/6Q1/8/8/1K6/8/3k4 w - - 0 1",
+        "8/5K2/8/7k/8/8/2Q5/8 w - - 0 1", "8/2K5/8/k7/8/8/5Q2/8 w - - 0 1",
+        "8/2Q5/8/8/7k/8/5K2/8 w - - 0 1", "8/5Q2/8/8/k7/8/2K5/8 w - - 0 1"})
+    check(index("KQvK", fen) == expected, fen);
+
+  // On the diagonal, the queen decides: b3 and c2 are the same position.
+  check(index("KQvK", "8/8/8/4k3/8/1Q6/8/K7 b - - 0 1") ==
+            index("KQvK", "8/8/8/4k3/8/8/2Q5/K7 b - - 0 1"),
+        "king on the diagonal: mirrored versions share an index");
+
+  // Pawns only allow swapping left and right.
+  const std::string_view pawn = "8/8/4k3/8/8/8/1P6/K7 w - - 0 1";
+  check(index("KPvK", pawn) == index("KPvK", "8/8/3k4/8/8/8/6P1/7K w - - 0 1"),
+        "pawns: left-right mirror shares an index");
+  check(index("KPvK", pawn) != index("KPvK", "K7/1P6/8/8/8/4k3/8/8 w - - 0 1"),
+        "pawns: upside down is a different position");
 }
 
 struct Counts {
-  int invalid = 0;
+  int invalid = 0; // includes unused entries
   int wins = 0;
   int draws = 0;
   int unknown = 0;
   bool operator==(const Counts &) const = default;
 };
 
-// Visits every entry of a table without identical pieces.
+// Visits every entry of a table.
 void test_whole_table(std::string_view name, const Counts &expected) {
   const auto material = tb::parse_material(name).value();
   Counts counts;
   bool round_trip = true;
-  for (std::uint64_t i = 0; i < tb::table_size(material.size()); ++i) {
+  for (std::uint64_t i = 0; i < tb::table_size(material); ++i) {
     const auto board = tb::board_at(i, material);
     if (!board) {
       ++counts.invalid;
@@ -81,17 +107,12 @@ void test_whole_table(std::string_view name, const Counts &expected) {
 
 void test_identical_pieces() {
   const auto material = tb::parse_material("KQQvK").value();
-  const std::array low_first{0, 17, 40, 36};
-  const std::array high_first{0, 40, 17, 36};
-  const auto low = tb::to_index(1, low_first);
-  const auto high = tb::to_index(1, high_first);
-
-  const auto a = tb::board_at(low, material);
-  const auto b = tb::board_at(high, material);
-  check(a && b && a->getFen() == b->getFen(), "swapped queens: same position");
-  check(a && b && tb::index_of(*a, material) == low &&
-            tb::index_of(*b, material) == low,
-        "swapped queens: one index");
+  const auto low = tb::to_index(1, std::array{1, 17, 40, 36}, false);
+  const auto high = tb::to_index(1, std::array{1, 40, 17, 36}, false);
+  const auto board = tb::board_at(low, material);
+  check(board && tb::index_of(*board, material) == low,
+        "identical queens: lower index is used");
+  check(!tb::board_at(high, material), "identical queens: other one is unused");
 }
 
 } // namespace
@@ -99,14 +120,14 @@ void test_identical_pieces() {
 int main() {
   test_material();
   test_standard_order();
-  test_known_position();
+  test_symmetry();
   test_identical_pieces();
-  // Expected counts were confirmed with python-chess.
-  test_whole_table("KvK", {.invalid = 968, .unknown = 7'224});
+  // Each position counts once, however it is rotated or mirrored. The counts
+  // were confirmed with python-chess.
+  test_whole_table("KvK", {.invalid = 356, .unknown = 924});
   test_whole_table(
-      "KQvK",
-      {.invalid = 155'836, .wins = 364, .draws = 872, .unknown = 367'216});
+      "KQvK", {.invalid = 35'783, .wins = 46, .draws = 109, .unknown = 45'982});
   test_whole_table("KPvK",
-                   {.invalid = 192'936, .draws = 22, .unknown = 331'330});
+                   {.invalid = 96'468, .draws = 11, .unknown = 165'665});
   return failures == 0 ? 0 : 1;
 }

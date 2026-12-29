@@ -10,7 +10,7 @@ namespace tb {
 
 // first pass -> check all positions and label terminal/invalid positions
 Table first_pass(const Material &material, Rules rules) {
-  Table table(table_size(material.size()));
+  Table table(table_size(material));
   for (std::uint64_t i = 0; i < table.size(); ++i) {
     const auto board = board_at(i, material);
     auto value = board ? terminal_value(*board) : Value::Invalid;

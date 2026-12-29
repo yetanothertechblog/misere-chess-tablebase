@@ -40,6 +40,8 @@ int main(int argc, char **argv) {
     tb::Tables solved;
     const auto &table = tb::solve(
         *material, solved, normal ? tb::Rules::Normal : tb::Rules::Misere);
+    std::cout << "Results are for the side to move. Rotated and mirrored "
+                 "positions count once.\n";
     print("wins:   ", table, tb::Value::Win, *material);
     print("losses: ", table, tb::Value::Loss, *material);
     print("draws:  ", table, tb::Value::Draw, *material);
