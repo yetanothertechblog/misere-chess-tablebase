@@ -1,6 +1,7 @@
 #include "solver.hpp"
 
 #include "index.hpp"
+#include "storage.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -138,8 +139,7 @@ std::vector<Material> solve_order(const Material &material) {
   // pawns. So every table comes after the ones it depends on.
   std::ranges::reverse(order);
   std::ranges::stable_sort(order, {}, [](const Material &pieces) {
-    const auto pawns =
-        std::ranges::count_if(pieces, [](chess::Piece piece) {
+    const auto pawns = std::ranges::count_if(pieces, [](chess::Piece piece) {
       return piece.type() == chess::PieceType::PAWN;
     });
     return std::pair(pieces.size(), pawns);
@@ -178,13 +178,32 @@ Table solve_table(const Material &material, const Tables &solved, Rules rules) {
   return table;
 }
 
-const Table &solve(const Material &material, Tables &solved, Rules rules) {
+const Table &solve(const Material &material, Tables &solved, Rules rules,
+                   const std::filesystem::path &directory) {
+  const auto load = [&](const Material &wanted) {
+    if (directory.empty())
+      return false;
+    auto table = load_table(directory, wanted, rules);
+    if (table)
+      solved.emplace(material_name(wanted), std::move(*table));
+    return table.has_value();
+  };
+
+  // If this table is already saved, the smaller ones aren't needed.
+  const auto target = material_name(material);
+  if (solved.contains(target) || load(material))
+    return solved.at(target);
+
   for (const auto &next : solve_order(material)) {
     const auto name = material_name(next);
-    if (!solved.contains(name))
-      solved.emplace(name, solve_table(next, solved, rules));
+    if (solved.contains(name) || load(next))
+      continue;
+    const auto &table =
+        solved.emplace(name, solve_table(next, solved, rules)).first->second;
+    if (!directory.empty())
+      save_table(directory, next, rules, table);
   }
-  return solved.at(material_name(material));
+  return solved.at(target);
 }
 
 } // namespace tb

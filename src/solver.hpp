@@ -4,6 +4,7 @@
 #include "position.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
@@ -51,8 +52,10 @@ bool solve_round(Table &table, const Material &material, const Tables &solved,
                                 Rules rules = Rules::Misere);
 
 // Solves everything in solve_order, skipping tables already in `solved`. Those
-// must have been solved with the same rules.
+// must have been solved with the same rules. With a directory, tables are
+// loaded from there when possible, and saved there after solving.
 const Table &solve(const Material &material, Tables &solved,
-                   Rules rules = Rules::Misere);
+                   Rules rules = Rules::Misere,
+                   const std::filesystem::path &directory = {});
 
 } // namespace tb

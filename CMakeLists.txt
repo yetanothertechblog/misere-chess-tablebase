@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 add_library(tablebase src/index.cpp src/material.cpp src/position.cpp
-                      src/solver.cpp)
+                      src/solver.cpp src/storage.cpp)
 target_include_directories(tablebase PUBLIC src)
 # SYSTEM: don't report warnings from the vendored header.
 target_include_directories(tablebase SYSTEM PUBLIC third_party/chess)
@@ -22,7 +22,7 @@ target_link_libraries(solve PRIVATE tablebase)
 target_compile_options(solve PRIVATE -Wall -Wextra -Wpedantic)
 
 enable_testing()
-foreach(name index position solver)
+foreach(name index position solver storage)
   add_executable(test_${name} tests/test_${name}.cpp)
   target_link_libraries(test_${name} PRIVATE tablebase)
   target_compile_options(test_${name} PRIVATE -Wall -Wextra -Wpedantic)

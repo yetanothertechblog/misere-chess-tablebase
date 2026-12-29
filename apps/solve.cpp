@@ -38,8 +38,9 @@ int main(int argc, char **argv) {
 
   try {
     tb::Tables solved;
-    const auto &table = tb::solve(
-        *material, solved, normal ? tb::Rules::Normal : tb::Rules::Misere);
+    const auto &table =
+        tb::solve(*material, solved,
+                  normal ? tb::Rules::Normal : tb::Rules::Misere, "tables");
     std::cout << "Results are for the side to move. Rotated and mirrored "
                  "positions count once.\n";
     print("wins:   ", table, tb::Value::Win, *material);
