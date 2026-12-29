@@ -69,14 +69,6 @@ void test_three_pieces() {
   check(count(table, Value::Win) == 46, "KQvK: only checkmates are won");
   check(count(table, Value::Loss) == 0, "KQvK: no losses");
   check(count(table, Value::Draw) == 46'091, "KQvK: the rest are draws");
-
-  bool rejected = false;
-  try {
-    tb::solve(tb::parse_material("KPvK").value(), solved);
-  } catch (const std::invalid_argument &) {
-    rejected = true;
-  }
-  check(rejected, "KPvK is rejected");
 }
 
 void test_solve_order() {
@@ -92,6 +84,28 @@ void test_solve_order() {
   check(names("KQQvK") == "KQvK KQQvK ", "order: identical pieces");
   check(names("KQRvKB") == "KQvK KRvK KvKB KQRvK KQvKB KRvKB KQRvKB ",
         "order: fewest pieces first");
+  check(names("KPvK") == "KNvK KBvK KRvK KQvK KPvK ",
+        "order: promotions before the pawn");
+  check(names("KNPvK").ends_with("KQNvK KNPvK "),
+        "order: promoted piece is in its standard place");
+
+  // Every table must come after all of its dependencies.
+  for (const auto name : {"KPvKR", "KPPvK", "KPvKP", "KQPvKR"}) {
+    std::vector<tb::Material> done;
+    bool ordered = true;
+    for (const auto &next : tb::solve_order(tb::parse_material(name).value())) {
+      for (const auto &needed : tb::dependencies(next))
+        ordered &= std::ranges::find(done, needed) != done.end();
+      done.push_back(next);
+    }
+    check(ordered, std::string("order: dependencies first for ") + name);
+  }
+
+  std::string direct;
+  for (const auto &next : tb::dependencies(tb::parse_material("KPvKR").value()))
+    direct += tb::material_name(next) + ' ';
+  check(direct == "KvKR KQvKR KQvK KRvKR KRvK KBvKR KBvK KNvKR KNvK KPvK ",
+        "KPvKR depends on 10 tables");
 
   bool rejected = false;
   try {
@@ -100,6 +114,17 @@ void test_solve_order() {
     rejected = true;
   }
   check(rejected, "a missing smaller table is an error");
+}
+
+void test_pawns_on_both_sides() {
+  bool rejected = false;
+  try {
+    // Dependencies are checked after this, so nothing has to be solved.
+    (void)tb::solve_table(tb::parse_material("KPvKP").value(), {});
+  } catch (const std::invalid_argument &) {
+    rejected = true;
+  }
+  check(rejected, "pawns on both sides are rejected");
 }
 
 // A capture must use the other table, and wait for the round after its result.
@@ -171,9 +196,11 @@ int main() {
   test_kings_only();
   test_results_spread();
   test_three_pieces();
+  test_pawns_on_both_sides();
   test_solve_order();
   test_capture_into_other_table();
   test_normal_chess("KQvK", 144'508, 19, 200'896, 20);
   test_normal_chess("KRvK", 175'168, 31, 201'700, 32);
+  test_normal_chess("KPvK", 124'960, 55, 97'604, 56);
   return failures == 0 ? 0 : 1;
 }
