@@ -4,6 +4,7 @@
 #include "solver.hpp"
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -20,18 +21,18 @@ auto count(const Table &table, Value value) {
 
 void test_first_pass() {
   const auto table = tb::first_pass(tb::parse_material("KQvK").value());
-  check(count(table, Value::Invalid) == 155'836, "KQvK: invalid");
-  check(count(table, Value::Win) == 364, "KQvK: checkmates");
-  check(count(table, Value::Draw) == 872, "KQvK: stalemates");
-  check(count(table, Value::Unknown) == 367'216, "KQvK: still to solve");
+  check(count(table, Value::Invalid) == 35'783, "KQvK: invalid");
+  check(count(table, Value::Win) == 46, "KQvK: checkmates");
+  check(count(table, Value::Draw) == 109, "KQvK: stalemates");
+  check(count(table, Value::Unknown) == 45'982, "KQvK: still to solve");
   check(count(table, Value::Loss) == 0, "KQvK: no losses before round 1");
 }
 
 void test_kings_only() {
   tb::Tables solved;
   const auto &table = tb::solve(tb::parse_material("KvK").value(), solved);
-  check(count(table, Value::Draw) == 7'224, "KvK: every position is a draw");
-  check(count(table, Value::Invalid) == 968, "KvK: invalid");
+  check(count(table, Value::Draw) == 924, "KvK: every position is a draw");
+  check(count(table, Value::Invalid) == 356, "KvK: invalid");
 }
 
 // KvK has no real wins, so plant one and watch it spread:
@@ -65,9 +66,9 @@ void test_three_pieces() {
   // Misère has no forced wins here, only positions that are already checkmate.
   tb::Tables solved;
   const auto &table = tb::solve(tb::parse_material("KQvK").value(), solved);
-  check(count(table, Value::Win) == 364, "KQvK: only checkmates are won");
+  check(count(table, Value::Win) == 46, "KQvK: only checkmates are won");
   check(count(table, Value::Loss) == 0, "KQvK: no losses");
-  check(count(table, Value::Draw) == 368'088, "KQvK: the rest are draws");
+  check(count(table, Value::Draw) == 46'091, "KQvK: the rest are draws");
 
   bool rejected = false;
   try {
@@ -111,11 +112,11 @@ void test_capture_into_other_table() {
   // Pretend the position after the capture is lost in 9.
   tb::Tables solved;
   auto &child = solved["KQvK"];
-  child.assign(tb::table_size(small.size()), {Value::Draw, 0});
+  child.assign(tb::table_size(small), {Value::Draw, 0});
   child[tb::index_of(after, small)] = {Value::Loss, 9};
 
   // Only one entry is open, so each round looks at just that position.
-  Table table(tb::table_size(big.size()), {Value::Invalid, 0});
+  Table table(tb::table_size(big), {Value::Invalid, 0});
   auto &entry = table[tb::index_of(before, big)];
   entry = {};
 
@@ -127,23 +128,39 @@ void test_capture_into_other_table() {
 }
 
 // Normal chess has well-known answers, so it is a stronger test of the rounds.
-void test_normal_chess(std::string_view name, long wins, int longest_win,
-                       long losses, int longest_loss) {
+// This looks up every position, including all rotated and mirrored versions.
+void test_normal_chess(std::string_view name, int wins, int longest_win,
+                       int losses, int longest_loss) {
+  const auto material = tb::parse_material(name).value();
   tb::Tables solved;
-  const auto &table =
-      tb::solve(tb::parse_material(name).value(), solved, tb::Rules::Normal);
+  const auto &table = tb::solve(material, solved, tb::Rules::Normal);
 
+  int win_count = 0;
+  int loss_count = 0;
   int win = 0;
   int loss = 0;
-  for (const auto &entry : table) {
-    if (entry.value == Value::Win)
-      win = std::max<int>(win, entry.distance);
-    if (entry.value == Value::Loss)
-      loss = std::max<int>(loss, entry.distance);
+  for (int i = 0; i < 64 * 64 * 64; ++i) {
+    const std::array<tb::PlacedPiece, 3> pieces{
+        {{material[0], chess::Square(i / 4096)},
+         {material[1], chess::Square(i / 64 % 64)},
+         {material[2], chess::Square(i % 64)}}};
+    for (const auto side : {chess::Color::WHITE, chess::Color::BLACK}) {
+      const auto board = tb::make_board(pieces, side);
+      if (!board)
+        continue;
+      const auto [value, distance] = table[tb::index_of(*board, material)];
+      if (value == Value::Win) {
+        ++win_count;
+        win = std::max<int>(win, distance);
+      } else if (value == Value::Loss) {
+        ++loss_count;
+        loss = std::max<int>(loss, distance);
+      }
+    }
   }
-  check(count(table, Value::Win) == wins && win == longest_win,
+  check(win_count == wins && win == longest_win,
         std::string(name) + " in normal chess: wins");
-  check(count(table, Value::Loss) == losses && loss == longest_loss,
+  check(loss_count == losses && loss == longest_loss,
         std::string(name) + " in normal chess: losses");
 }
 

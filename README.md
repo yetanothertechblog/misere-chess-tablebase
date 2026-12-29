@@ -19,7 +19,8 @@ ctest --test-dir build --output-on-failure
 ./build/solve KQvK --normal    # normal chess, for checking the solver
 ```
 
-Works without pawns so far. Tables with 4 pieces take minutes, or longer with `--normal`.
+Works without pawns so far. Rotated and mirrored positions share one entry, so
+the totals count each of them once.
 
 ## Layout
 
