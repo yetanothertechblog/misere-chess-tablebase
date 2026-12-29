@@ -139,7 +139,9 @@ std::vector<Material> solve_order(const Material &material) {
   std::ranges::reverse(order);
   std::ranges::stable_sort(order, {}, [](const Material &pieces) {
     const auto pawns =
-        std::ranges::count(pieces, chess::PieceType::PAWN, &chess::Piece::type);
+        std::ranges::count_if(pieces, [](chess::Piece piece) {
+      return piece.type() == chess::PieceType::PAWN;
+    });
     return std::pair(pieces.size(), pawns);
   });
   return order;
