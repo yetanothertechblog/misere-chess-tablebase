@@ -19,8 +19,9 @@ ctest --test-dir build --output-on-failure
 ./build/solve KQvK --normal    # normal chess, for checking the solver
 ```
 
-Tables where both sides have pawns are not supported yet. Rotated and mirrored positions share one entry, so
-the totals count each of them once.
+Rotated and mirrored positions share one entry, so the totals count each of them
+once. Entries assume that castling and en passant are not possible in that
+position. En passant on later moves is taken into account.
 
 Solved tables are saved in `tables/`, in the folder you run it from, and reused
 next time. Delete that folder to solve everything again.

@@ -46,8 +46,6 @@ bool solve_round(Table &table, const Material &material, const Tables &solved,
 
 // Solves one table. Throws std::logic_error unless all of its dependencies are
 // already in `solved`.
-// Throws std::invalid_argument if both sides have pawns, because en passant is
-// not supported yet.
 [[nodiscard]] Table solve_table(const Material &material, const Tables &solved,
                                 Rules rules = Rules::Misere);
 
