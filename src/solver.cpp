@@ -34,6 +34,64 @@ Result look_up(const chess::Board &board, const Tables &solved) {
   return solved.at(material_name(material))[index_of(board, material)];
 }
 
+// How good a value is for the side to move. Unknown beats Draw and Loss,
+// because it may still turn out to be a Win.
+int rank(Value value) {
+  switch (value) {
+  case Value::Win:
+    return 3;
+  case Value::Unknown:
+    return 2;
+  case Value::Draw:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+// The one the side to move would pick: win sooner, or lose later.
+Result better(const Result &a, const Result &b) {
+  if (a.value != b.value)
+    return rank(a.value) > rank(b.value) ? a : b;
+  const bool a_is_shorter = a.distance < b.distance;
+  return a_is_shorter == (a.value == Value::Win) ? a : b;
+}
+
+// Tables assume that en passant is never possible. If it is possible here, the
+// side to move has an extra option, so the stored result may be too low.
+Result with_en_passant(chess::Board &board, const Result &stored,
+                       const Tables &solved) {
+  chess::Movelist moves;
+  chess::movegen::legalmoves(moves, board);
+  // The library also flags en passant when the capture isn't legal, for example
+  // because the pawn is pinned. So look for the actual move.
+  const auto count =
+      std::ranges::count(moves, chess::Move::ENPASSANT, &chess::Move::typeOf);
+  if (count == 0)
+    return stored;
+
+  // If there is no other move, the table has a checkmate or stalemate here,
+  // which is wrong. Start from the worst result instead.
+  Result best = count == moves.size() ? Result{Value::Loss, 0} : stored;
+  for (const auto &move : moves) {
+    if (move.typeOf() != chess::Move::ENPASSANT)
+      continue;
+    board.makeMove(move);
+    // This is a capture, so it leads to a finished table.
+    const Result reply = look_up(board, solved);
+    board.unmakeMove(move);
+
+    const auto distance = static_cast<std::uint16_t>(reply.distance + 1);
+    if (reply.value == Value::Loss)
+      best = better(best, {Value::Win, distance});
+    else if (reply.value == Value::Win)
+      best = better(best, {Value::Loss, distance});
+    else
+      best = better(best, {Value::Draw, 0});
+  }
+  return best;
+}
+
 Result resolve(chess::Board &board, const Table &table,
                const Material &material, const Tables &solved, int distance) {
   chess::Movelist moves;
@@ -52,8 +110,11 @@ Result resolve(chess::Board &board, const Table &table,
     const bool leaves_table =
         board.isCapture(move) || move.typeOf() == chess::Move::PROMOTION;
     board.makeMove(move);
-    const Result child = leaves_table ? look_up(board, solved)
-                                      : table[index_of(board, material)];
+    Result child = leaves_table ? look_up(board, solved)
+                                : table[index_of(board, material)];
+    // Only set after a double push.
+    if (board.enpassantSq() != chess::Square::NO_SQ)
+      child = with_en_passant(board, child, solved);
     board.unmakeMove(move);
 
     // only use solutions from earlier rounds, distance is incremented each
@@ -151,8 +212,8 @@ Table solve_table(const Material &material, const Tables &solved, Rules rules) {
   const auto has = [&](chess::Piece piece) {
     return std::ranges::find(material, piece) != material.end();
   };
-  if (has(chess::Piece::WHITEPAWN) && has(chess::Piece::BLACKPAWN))
-    throw std::invalid_argument("en passant is not supported yet");
+  const bool en_passant =
+      has(chess::Piece::WHITEPAWN) && has(chess::Piece::BLACKPAWN);
 
   int longest_child = 0;
   for (const auto &child : dependencies(material)) {
@@ -167,9 +228,11 @@ Table solve_table(const Material &material, const Tables &solved, Rules rules) {
 
   Table table = first_pass(material, rules);
   // A child at distance d is first used in round d + 1, so a round without
-  // changes doesn't mean we are done until all children have been used.
+  // changes doesn't mean we are done until all children have been used. After
+  // an en passant capture it is one move further away.
+  const int last_child_round = longest_child + (en_passant ? 2 : 1);
   bool changed = true;
-  for (int distance = 1; changed || distance <= longest_child + 1; ++distance)
+  for (int distance = 1; changed || distance <= last_child_round; ++distance)
     changed = solve_round(table, material, solved, distance);
 
   for (auto &entry : table)

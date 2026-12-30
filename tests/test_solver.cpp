@@ -116,17 +116,6 @@ void test_solve_order() {
   check(rejected, "a missing smaller table is an error");
 }
 
-void test_pawns_on_both_sides() {
-  bool rejected = false;
-  try {
-    // Dependencies are checked after this, so nothing has to be solved.
-    (void)tb::solve_table(tb::parse_material("KPvKP").value(), {});
-  } catch (const std::invalid_argument &) {
-    rejected = true;
-  }
-  check(rejected, "pawns on both sides are rejected");
-}
-
 // A capture must use the other table, and wait for the round after its result.
 void test_capture_into_other_table() {
   const auto small = tb::parse_material("KQvK").value();
@@ -150,6 +139,54 @@ void test_capture_into_other_table() {
   check(tb::solve_round(table, big, solved, 10) &&
             entry == Result{Value::Win, 10},
         "capture into a loss in 9: win in 10");
+}
+
+// White plays e2-e4, and Black may answer dxe3. `stored` is the table's result
+// for Black after e2-e4, and `capture` the result for White after dxe3.
+// Returns what White's position before e2-e4 gets in the given round.
+Result after_double_push(Result stored, Result capture, int round) {
+  const auto small = tb::parse_material("KvKP").value();
+  const auto big = tb::parse_material("KPvKP").value();
+  tb::Tables solved;
+  solved["KvKP"].assign(tb::table_size(small), {Value::Draw, 0});
+  solved["KPvK"].assign(tb::table_size(tb::parse_material("KPvK").value()),
+                        {Value::Draw, 0});
+  const chess::Board after_capture("4k3/8/8/8/8/4p3/8/4K3 w - - 0 1");
+  solved["KvKP"][tb::index_of(after_capture, small)] = capture;
+
+  // Only one entry is open, and only e2-e4 can win.
+  static Table table;
+  table.assign(tb::table_size(big), {Value::Invalid, 0});
+  const chess::Board before("4k3/8/8/8/3p4/8/4P3/4K3 w - - 0 1");
+  const chess::Board after("4k3/8/8/8/3pP3/8/8/4K3 b - - 0 1");
+  auto &entry = table[tb::index_of(before, big)];
+  entry = {};
+  table[tb::index_of(after, big)] = stored;
+  tb::solve_round(table, big, solved, round);
+  return entry;
+}
+
+void test_en_passant() {
+  const Result unknown;
+  const Result draw{Value::Draw, 0};
+  const auto win = [](std::uint16_t distance) {
+    return Result{Value::Win, distance};
+  };
+  const auto loss = [](std::uint16_t distance) {
+    return Result{Value::Loss, distance};
+  };
+
+  check(after_double_push(loss(8), draw, 20) == unknown,
+        "en passant saves a draw, so the push doesn't win");
+  check(after_double_push(loss(8), loss(2), 20) == unknown,
+        "en passant wins, so the push doesn't win");
+  check(after_double_push(loss(8), win(3), 9) == win(9),
+        "en passant loses sooner, so it isn't played");
+  check(after_double_push(loss(8), win(11), 12) == unknown &&
+            after_double_push(loss(8), win(11), 13) == win(13),
+        "en passant loses later, so it is played");
+  check(after_double_push(unknown, win(3), 20) == unknown,
+        "other moves aren't settled yet, so wait");
 }
 
 // Normal chess has well-known answers, so it is a stronger test of the rounds.
@@ -196,9 +233,9 @@ int main() {
   test_kings_only();
   test_results_spread();
   test_three_pieces();
-  test_pawns_on_both_sides();
   test_solve_order();
   test_capture_into_other_table();
+  test_en_passant();
   test_normal_chess("KQvK", 144'508, 19, 200'896, 20);
   test_normal_chess("KRvK", 175'168, 31, 201'700, 32);
   test_normal_chess("KPvK", 124'960, 55, 97'604, 56);
